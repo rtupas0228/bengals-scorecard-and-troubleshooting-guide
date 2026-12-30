@@ -963,6 +963,7 @@ export const TlSmeMetricsView: React.FC<TlSmeMetricsViewProps> = ({
             <BengalsPerformanceHubView
               uploadedFiles={uploadedFiles}
               mergedAgents={mergedAgents}
+              csatDataset={csatDataset}
               onUploadReportFile={(files, cat) => processUploadFiles(files, cat, false)}
               onShowStatus={showStatus}
             />
