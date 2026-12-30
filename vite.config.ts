@@ -5,6 +5,9 @@ import tailwindcss from '@tailwindcss/vite';
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    outDir: 'dist',
+  },
   server: {
     port: 3000,
     host: '0.0.0.0',
@@ -12,7 +15,7 @@ export default defineConfig({
     allowedHosts: true,
     hmr: false,
     watch: {
-      ignored: ['**/.aistudio/**', '**/dist/**', '**/public/assets/**'],
+      ignored: ['**/.aistudio/**', '**/dist/**', '**/public/assets/**', '**/.wrangler/**'],
     },
   },
 });
