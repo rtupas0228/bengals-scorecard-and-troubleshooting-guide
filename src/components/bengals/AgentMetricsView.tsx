@@ -694,6 +694,7 @@ export const AgentMetricsView: React.FC<AgentMetricsViewProps> = ({
           csatDataset={csatDataset}
           csatLoading={csatLoading}
           csatError={csatError}
+          mergedAgents={mergedAgents}
           onGoToTlUpload={onGoToTlUpload}
         />
       )}

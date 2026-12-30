@@ -88,7 +88,7 @@ export function compactCsvForCloud(record: LeaderCsvFileRecord): {
   if (record.category === 'csat_detail' && parsed.headers.length > 16) {
     // Keep only the non-PII analytics columns used by CSAT Detail, Trends & Top Agents
     const wantedMatchers: Array<(h: string) => boolean> = [
-      h => h === 'date' || h === 'created date' || h.includes('survey date') || h.includes('interaction date'),
+      h => h === 'created date' || h === 'date' || h.includes('survey date') || h.includes('interaction date'),
       h => h === 'pega case' || h === 'case number' || h === 'case id',
       h => h === 'queue name' || h === 'queue',
       h => h === 'pega category' || h === 'category',

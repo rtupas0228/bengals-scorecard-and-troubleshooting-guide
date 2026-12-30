@@ -333,6 +333,318 @@ export function buildAgentTrajectories(
   return { rows: result, splitLabel };
 }
 
+// ---------------- Individual Pass / Fail Line Trend (Day & Survey Time) ----------------
+
+export type IndividualMetricKey = 'csat' | 'agentRes' | 'fcr';
+export type IndividualTrendScale = 'daily' | 'survey';
+
+export interface IndividualSurveyEvent {
+  id: string;
+  dateKey: string;
+  shortDate: string;
+  timeLabel: string;
+  dateTimeLabel: string;
+  timestampMs: number;
+  pegaCase: string;
+  category: string;
+  q1Knowledge: number | null;
+  q2Courtesy: number | null;
+  csat: number | null;
+  fcrBucket: string;
+  fcrRaw: string;
+  agentResPct: number | null;
+  fcrPct: number | null;
+  comment: string;
+  value: number | null;
+  passed: boolean | null;
+}
+
+export interface IndividualPassFailPoint {
+  pointKey: string;
+  dateKey: string;
+  label: string;
+  shortLabel: string;
+  timeRangeLabel: string;
+  surveys: number;
+  csat: number | null;
+  q1KnowAvg: number | null;
+  q2CourtAvg: number | null;
+  fcrPct: number | null;
+  agentResPct: number | null;
+  value: number | null;
+  target: number;
+  passed: boolean | null;
+  statusLabel: 'PASS' | 'FAIL' | 'NO DATA';
+  passSurveys: number;
+  failSurveys: number;
+  events: IndividualSurveyEvent[];
+}
+
+export interface IndividualPassFailResult {
+  points: IndividualPassFailPoint[];
+  allEvents: IndividualSurveyEvent[];
+  target: number;
+  targetLabel: string;
+  tenureLabel: string;
+  passCount: number;
+  failCount: number;
+  evaluatedCount: number;
+  passRatePct: number | null;
+  currentStreakCount: number;
+  currentStreakType: 'PASS' | 'FAIL' | 'NONE';
+  latestFailPoint: IndividualPassFailPoint | null;
+  worstPoint: IndividualPassFailPoint | null;
+  bestPoint: IndividualPassFailPoint | null;
+}
+
+function getIndividualMetricTarget(
+  metric: IndividualMetricKey,
+  tenureDays: number,
+  phaseIn: AgentResPhaseIn
+): { target: number; targetLabel: string; tenureLabel: string } {
+  const plan = getTenurePlanFromDays(tenureDays);
+  const cfg = getAgentPlanConfig(plan, phaseIn);
+  const tenureLabel = formatTenureBadge(tenureDays);
+
+  if (metric === 'csat') {
+    const csatTarget = plan === 'nh_0_30' ? 4.86 : plan === 'nh_31_90' ? 4.9 : 4.93;
+    return {
+      target: csatTarget,
+      targetLabel: `≥ ${csatTarget.toFixed(2)} CSAT (${tenureLabel} 100% target)`,
+      tenureLabel
+    };
+  }
+
+  if (metric === 'agentRes') {
+    const resTarget = cfg.qualifiers.agentResMin;
+    return {
+      target: resTarget,
+      targetLabel: `≥ ${resTarget.toFixed(1)}% Agent Res (${tenureLabel} qualifier)`,
+      tenureLabel
+    };
+  }
+
+  // FCR %
+  const fcrTarget = plan === 'nh_0_30' ? 80 : plan === 'nh_31_90' ? 82 : 83;
+  return {
+    target: fcrTarget,
+    targetLabel: `≥ ${fcrTarget}% FCR (${tenureLabel} target)`,
+    tenureLabel
+  };
+}
+
+function getSurveyMetricValue(row: ParsedCsatSurveyRow, metric: IndividualMetricKey): number | null {
+  if (metric === 'csat') {
+    if (row.q1Knowledge !== null && row.q2Courtesy !== null) {
+      return Number(((row.q1Knowledge + row.q2Courtesy) / 2).toFixed(3));
+    }
+    return row.q1Knowledge ?? row.q2Courtesy;
+  }
+  if (metric === 'agentRes') {
+    if (!row.fcrBucket) return null;
+    return row.fcrBucket === 'Q1' || row.fcrBucket === 'Q2' ? 100 : 0;
+  }
+  if (!row.fcrBucket) return null;
+  return row.fcrBucket === 'Q1' ? 100 : 0;
+}
+
+export function buildIndividualPassFailTimeline(params: {
+  rows: ParsedCsatSurveyRow[];
+  teamLead: string;
+  agentName: string;
+  metric: IndividualMetricKey;
+  scale: IndividualTrendScale;
+  tenureDays?: number;
+  phaseIn?: AgentResPhaseIn;
+}): IndividualPassFailResult {
+  const {
+    rows,
+    teamLead,
+    agentName,
+    metric,
+    scale,
+    tenureDays = 365,
+    phaseIn = 'dec_26'
+  } = params;
+
+  const { target, targetLabel, tenureLabel } = getIndividualMetricTarget(metric, tenureDays, phaseIn);
+  const targetAgentKey = getCanonicalAgentKey(agentName);
+
+  const agentRows = rows.filter(r => {
+    if (!r.dateKey || r.dateKey === 'unknown') return false;
+    if (teamLead !== 'ALL' && r.teamLead.toLowerCase() !== teamLead.toLowerCase()) return false;
+    return getCanonicalAgentKey(r.agentName) === targetAgentKey;
+  });
+
+  // Sort chronologically by dateKey, then exact timestampMs
+  const sortedRows = [...agentRows].sort((a, b) => {
+    if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+    const aMs = a.timestampMs ?? 0;
+    const bMs = b.timestampMs ?? 0;
+    return aMs - bMs;
+  });
+
+  const allEvents: IndividualSurveyEvent[] = sortedRows.map((r, idx) => {
+    const shortDate = formatShortDateLabel(r.dateKey);
+    const timeLabel = r.timeLabel || '';
+    const dateTimeLabel = timeLabel ? `${shortDate} · ${timeLabel}` : shortDate;
+    const csat =
+      r.q1Knowledge !== null && r.q2Courtesy !== null
+        ? Number(((r.q1Knowledge + r.q2Courtesy) / 2).toFixed(3))
+        : r.q1Knowledge ?? r.q2Courtesy;
+    const agentResPct = r.fcrBucket ? (r.fcrBucket === 'Q1' || r.fcrBucket === 'Q2' ? 100 : 0) : null;
+    const fcrPct = r.fcrBucket ? (r.fcrBucket === 'Q1' ? 100 : 0) : null;
+    const val = getSurveyMetricValue(r, metric);
+    const passed = val !== null ? val >= target : null;
+
+    return {
+      id: r.id || `evt-${idx}`,
+      dateKey: r.dateKey,
+      shortDate,
+      timeLabel,
+      dateTimeLabel,
+      timestampMs: r.timestampMs ?? idx,
+      pegaCase: r.pegaCase,
+      category: r.category || r.subcategory || r.queueName || '—',
+      q1Knowledge: r.q1Knowledge,
+      q2Courtesy: r.q2Courtesy,
+      csat,
+      fcrBucket: r.fcrBucket || '—',
+      fcrRaw: r.fcrRaw || '—',
+      agentResPct,
+      fcrPct,
+      comment: r.comment,
+      value: val,
+      passed
+    };
+  });
+
+  let points: IndividualPassFailPoint[] = [];
+
+  if (scale === 'survey') {
+    points = allEvents
+      .filter(evt => evt.value !== null)
+      .map((evt, idx) => ({
+        pointKey: `${evt.dateKey}-${idx}`,
+        dateKey: evt.dateKey,
+        label: evt.dateTimeLabel,
+        shortLabel: evt.timeLabel ? `${evt.shortDate} ${evt.timeLabel}` : `${evt.shortDate} #${idx + 1}`,
+        timeRangeLabel: evt.timeLabel || 'Time not recorded',
+        surveys: 1,
+        csat: evt.csat,
+        q1KnowAvg: evt.q1Knowledge,
+        q2CourtAvg: evt.q2Courtesy,
+        fcrPct: evt.fcrPct,
+        agentResPct: evt.agentResPct,
+        value: evt.value,
+        target,
+        passed: evt.passed,
+        statusLabel: evt.passed === null ? 'NO DATA' : evt.passed ? 'PASS' : 'FAIL',
+        passSurveys: evt.passed === true ? 1 : 0,
+        failSurveys: evt.passed === false ? 1 : 0,
+        events: [evt]
+      }));
+  } else {
+    // Group by active day for this agent so every day clearly shows PASS or FAIL
+    const dayMap = new Map<string, { rows: ParsedCsatSurveyRow[]; events: IndividualSurveyEvent[] }>();
+    sortedRows.forEach((r, idx) => {
+      let bucket = dayMap.get(r.dateKey);
+      if (!bucket) {
+        bucket = { rows: [], events: [] };
+        dayMap.set(r.dateKey, bucket);
+      }
+      bucket.rows.push(r);
+      bucket.events.push(allEvents[idx]);
+    });
+
+    const sortedDays = Array.from(dayMap.keys()).sort();
+    points = sortedDays.map(dateKey => {
+      const bucket = dayMap.get(dateKey)!;
+      const agg = aggregateRows(bucket.rows);
+      const val =
+        metric === 'csat' ? agg.csat : metric === 'agentRes' ? agg.agentResPct : agg.fcrPct;
+      const passed = val !== null ? val >= target : null;
+      const times = bucket.events.map(e => e.timeLabel).filter(Boolean);
+      const timeRangeLabel =
+        times.length === 0
+          ? 'No timestamps'
+          : times.length === 1
+          ? times[0]
+          : `${times[0]} – ${times[times.length - 1]}`;
+      const passSurveys = bucket.events.filter(e => e.passed === true).length;
+      const failSurveys = bucket.events.filter(e => e.passed === false).length;
+      const shortDate = formatShortDateLabel(dateKey);
+
+      return {
+        pointKey: dateKey,
+        dateKey,
+        label: `${shortDate} (${dateKey})`,
+        shortLabel: shortDate,
+        timeRangeLabel,
+        surveys: agg.surveys,
+        csat: agg.csat,
+        q1KnowAvg: agg.q1KnowAvg,
+        q2CourtAvg: agg.q2CourtAvg,
+        fcrPct: agg.fcrPct,
+        agentResPct: agg.agentResPct,
+        value: val,
+        target,
+        passed,
+        statusLabel: passed === null ? 'NO DATA' : passed ? 'PASS' : 'FAIL',
+        passSurveys,
+        failSurveys,
+        events: bucket.events
+      };
+    });
+  }
+
+  const evaluated = points.filter(p => p.passed !== null);
+  const passCount = evaluated.filter(p => p.passed === true).length;
+  const failCount = evaluated.filter(p => p.passed === false).length;
+  const evaluatedCount = evaluated.length;
+  const passRatePct =
+    evaluatedCount > 0 ? Number(((passCount / evaluatedCount) * 100).toFixed(1)) : null;
+
+  let currentStreakCount = 0;
+  let currentStreakType: 'PASS' | 'FAIL' | 'NONE' = 'NONE';
+  if (evaluated.length > 0) {
+    const lastPassed = evaluated[evaluated.length - 1].passed;
+    currentStreakType = lastPassed ? 'PASS' : 'FAIL';
+    for (let i = evaluated.length - 1; i >= 0; i--) {
+      if (evaluated[i].passed === lastPassed) currentStreakCount++;
+      else break;
+    }
+  }
+
+  const failedPoints = evaluated.filter(p => p.passed === false);
+  const latestFailPoint = failedPoints.length > 0 ? failedPoints[failedPoints.length - 1] : null;
+  const worstPoint =
+    evaluated.length > 0
+      ? [...evaluated].sort((a, b) => (a.value ?? 999) - (b.value ?? 999))[0]
+      : null;
+  const bestPoint =
+    evaluated.length > 0
+      ? [...evaluated].sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || b.surveys - a.surveys)[0]
+      : null;
+
+  return {
+    points,
+    allEvents,
+    target,
+    targetLabel,
+    tenureLabel,
+    passCount,
+    failCount,
+    evaluatedCount,
+    passRatePct,
+    currentStreakCount,
+    currentStreakType,
+    latestFailPoint,
+    worstPoint,
+    bestPoint
+  };
+}
+
 // ---------------- Top Agents Recognition (Top 3 across 7 Metrics) ----------------
 
 export type RecognitionCategoryId =

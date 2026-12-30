@@ -29,6 +29,8 @@ export interface ParsedCsatSurveyRow {
   id: string;
   dateKey: string;
   dateLabel: string;
+  timeLabel: string;
+  timestampMs: number | null;
   pegaCase: string;
   queueName: string;
   category: string;
@@ -118,6 +120,36 @@ function parseSurveyRating(raw: string): number | null {
   return null;
 }
 
+function parseSurveyTimeInfo(rawTimestamp: string): {
+  timeLabel: string;
+  timestampMs: number | null;
+} {
+  const s = (rawTimestamp || '').trim();
+  if (!s) return { timeLabel: '', timestampMs: null };
+
+  // Extract explicit HH:MM[:SS] [AM/PM] time component if present
+  const timeMatch = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i);
+  let timeLabel = '';
+  if (timeMatch) {
+    let hour = Number(timeMatch[1]);
+    const min = timeMatch[2];
+    const ampm = timeMatch[4] ? timeMatch[4].toUpperCase() : '';
+    if (ampm) {
+      timeLabel = `${hour}:${min} ${ampm}`;
+    } else {
+      const suffix = hour >= 12 ? 'PM' : 'AM';
+      const h12 = hour % 12 === 0 ? 12 : hour % 12;
+      timeLabel = `${h12}:${min} ${suffix}`;
+    }
+  }
+
+  const parsedMs = Date.parse(s);
+  return {
+    timeLabel,
+    timestampMs: Number.isNaN(parsedMs) ? null : parsedMs
+  };
+}
+
 export function parseCsatDetailDataset(
   rawText: string,
   sourceName: string,
@@ -132,6 +164,13 @@ export function parseCsatDetailDataset(
     h => (h === 'created date' ? 95 : 0),
     h => (h.includes('survey date') || h.includes('interaction date') ? 90 : 0),
     h => (h.includes('date') && !h.includes('update') && !h.includes('range') ? 70 : 0)
+  ]);
+
+  const timestampCol = findColumnIndex(normHeaders, [
+    h => (h === 'created date' ? 100 : 0),
+    h => (h.includes('created date') && !h.includes('ist') && !h.includes('perth') ? 95 : 0),
+    h => (h.includes('timestamp') && !h.includes('refresh') ? 85 : 0),
+    h => (h === 'date' ? 50 : 0)
   ]);
 
   const pegaCol = findColumnIndex(normHeaders, [
@@ -202,7 +241,9 @@ export function parseCsatDetailDataset(
     const rawAgent = agentCol !== null ? (row[agentCol] || '').trim() : '';
     const rawTl = teamLeadCol !== null ? (row[teamLeadCol] || '').trim() : '';
     const rawDate = dateCol !== null ? (row[dateCol] || '').trim() : '';
-    const dateInfo = normalizeSurveyDateKey(rawDate);
+    const rawTimestamp = timestampCol !== null ? (row[timestampCol] || '').trim() : rawDate;
+    const dateInfo = normalizeSurveyDateKey(rawDate || rawTimestamp);
+    const timeInfo = parseSurveyTimeInfo(rawTimestamp || rawDate);
     const fcrRaw = fcrCol !== null ? (row[fcrCol] || '').trim() : '';
     const q1Val = q1Col !== null ? parseSurveyRating(row[q1Col] || '') : null;
     const q2Val = q2Col !== null ? parseSurveyRating(row[q2Col] || '') : null;
@@ -224,6 +265,8 @@ export function parseCsatDetailDataset(
       id: `${i}-${pegaCol !== null ? row[pegaCol] || '' : i}`,
       dateKey: dateInfo.key,
       dateLabel: dateInfo.label,
+      timeLabel: timeInfo.timeLabel,
+      timestampMs: timeInfo.timestampMs,
       pegaCase: pegaCol !== null ? (row[pegaCol] || '').trim() : '',
       queueName: queueCol !== null ? (row[queueCol] || '').trim() : '',
       category: categoryCol !== null ? (row[categoryCol] || '').trim() : '',

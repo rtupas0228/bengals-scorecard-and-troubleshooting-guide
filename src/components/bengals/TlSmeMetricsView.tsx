@@ -19,6 +19,7 @@ import { signInWithGoogle, signOutGoogle } from '../../firebase';
 import { deleteCloudDataset, publishDatasetToCloud } from '../../utils/cloudDatasetSync';
 import { TlSmeCalculator } from '../TlSmeCalculator';
 import { LeaderVaultView } from '../LeaderVaultView';
+import { BengalsPerformanceHubView } from './BengalsPerformanceHubView';
 
 const SESSION_UNLOCK_KEY = 'bengals-tl-sme-unlocked-v1';
 
@@ -34,7 +35,7 @@ interface TlSmeMetricsViewProps {
   onGoToAgentMetrics: () => void;
 }
 
-type TlSmeTab = 'uploads' | 'calculator' | 'vault';
+type TlSmeTab = 'hub' | 'uploads' | 'calculator' | 'vault';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -390,7 +391,8 @@ export const TlSmeMetricsView: React.FC<TlSmeMetricsViewProps> = ({
           <div>
             <h3 className="text-base font-bold text-[#17243a]">Enter Leader Access Code</h3>
             <p className="text-sm text-[#495d77] mt-1">
-              Upload CSAT Detail, Scorecard, and Other Metrics CSVs, or open the TL &amp; SME
+              Access the Bengals Performance Hub (SME Daily Control, WFM Attendance, Hourly Report,
+              Lead Counts, Call Categories &amp; Transfers), upload CSVs, or open the TL &amp; SME
               incentive calculator. Agent Metrics remain open without a code.
             </p>
           </div>
@@ -431,6 +433,17 @@ export const TlSmeMetricsView: React.FC<TlSmeMetricsViewProps> = ({
         <div className="space-y-5">
           {/* Sub-tabs */}
           <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#eef2f7] border border-[#d5deeb] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setActiveTab('hub')}
+              className={`px-3.5 py-1.5 text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'hub'
+                  ? 'bg-[#204f9e] text-white'
+                  : 'text-[#17243a] hover:bg-white'
+              }`}
+            >
+              Bengals Performance Hub (SME)
+            </button>
             <button
               type="button"
               onClick={() => setActiveTab('uploads')}
@@ -944,6 +957,15 @@ export const TlSmeMetricsView: React.FC<TlSmeMetricsViewProps> = ({
                 </section>
               )}
             </div>
+          )}
+
+          {activeTab === 'hub' && (
+            <BengalsPerformanceHubView
+              uploadedFiles={uploadedFiles}
+              mergedAgents={mergedAgents}
+              onUploadReportFile={(files, cat) => processUploadFiles(files, cat, false)}
+              onShowStatus={showStatus}
+            />
           )}
 
           {activeTab === 'calculator' && (
