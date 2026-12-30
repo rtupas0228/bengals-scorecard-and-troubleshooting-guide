@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized admin record granting full moderation access over shared metric datasets.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the admin user."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Fixed admin role marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "SharedDataset": {
+      "title": "SharedDataset",
+      "description": "Metadata for a shared CSV/Excel metrics dataset (CSAT Detail, Scorecard, or Other Metrics) visible to everyone with the app link.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique dataset identifier matching the document ID."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Display filename of the uploaded CSV or Excel sheet."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "yesterday",
+            "mtd",
+            "csat_detail",
+            "call_categories",
+            "transfer_raw",
+            "wow",
+            "dod"
+          ],
+          "description": "Metrics category determining how the dashboard consumes this file."
+        },
+        "reportDate": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "ISO date string (YYYY-MM-DD) for the report."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional notes or sheet metadata."
+        },
+        "fileSize": {
+          "type": "integer",
+          "description": "Original byte size of the uploaded file."
+        },
+        "uploadedAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 64,
+          "description": "ISO timestamp string of when the dataset was uploaded."
+        },
+        "headers": {
+          "type": "array",
+          "description": "Parsed CSV header column names (bounded to max 100 columns)."
+        },
+        "rowCount": {
+          "type": "integer",
+          "description": "Total parsed data rows in the dataset."
+        },
+        "delimiter": {
+          "type": "string",
+          "enum": [",", "\t", ";"],
+          "description": "Detected CSV delimiter character."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of content chunks stored in the chunks subcollection (1 to 20)."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["shared"],
+          "description": "Visibility scope; shared datasets are readable by anyone with the URL."
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the leader who uploaded the dataset."
+        },
+        "uploadedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the leader who uploaded the dataset."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "fileName",
+        "category",
+        "reportDate",
+        "notes",
+        "fileSize",
+        "uploadedAt",
+        "headers",
+        "rowCount",
+        "delimiter",
+        "chunkCount",
+        "visibility",
+        "uploadedByUid",
+        "uploadedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DatasetChunk": {
+      "title": "DatasetChunk",
+      "description": "Bounded CSV text chunk belonging to a SharedDataset document so multi-MB CSVs stay safely below Firestore's 1 MiB document limit.",
+      "type": "object",
+      "properties": {
+        "datasetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent SharedDataset document ID."
+        },
+        "index": {
+          "type": "integer",
+          "description": "Zero-based sequential chunk index (0..19)."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000,
+          "description": "UTF-8 CSV text slice (max 500,000 chars)."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["shared"],
+          "description": "Visibility scope matching parent dataset."
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the uploader matching parent dataset."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when chunk was created."
+        }
+      },
+      "required": [
+        "datasetId",
+        "index",
+        "content",
+        "visibility",
+        "uploadedByUid",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role directory for elevated moderation permissions."
+    },
+    "/shared_datasets/{datasetId}": {
+      "schema": { "$ref": "#/entities/SharedDataset" },
+      "description": "Shared CSV/Excel metric datasets synced in real time to everyone with the app link."
+    },
+    "/shared_datasets/{datasetId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DatasetChunk" },
+      "description": "Chunked CSV payload slices for a parent SharedDataset."
+    }
+  }
+}

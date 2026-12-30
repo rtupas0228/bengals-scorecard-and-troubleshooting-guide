@@ -133,5 +133,8 @@ export interface LeaderCsvFileRecord {
   rowCount: number;
   delimiter: ',' | '\t' | ';';
   rawContent: string;
+  storageScope?: 'cloud' | 'local';
+  uploadedByUid?: string;
+  uploadedByName?: string;
 }
 

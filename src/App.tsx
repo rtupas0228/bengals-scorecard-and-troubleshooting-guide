@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   BENGALS_GUIDES,
   GUIDE_CATEGORIES,
@@ -11,6 +12,7 @@ import {
 import { TopicReferenceViews } from './components/bengals/TopicReferenceViews';
 import { AgentNotepadView } from './components/bengals/AgentNotepadView';
 import { AgentMetricsView } from './components/bengals/AgentMetricsView';
+import { TopAgentsView } from './components/bengals/TopAgentsView';
 import { TlSmeMetricsView } from './components/bengals/TlSmeMetricsView';
 import { LeaderCsvFileRecord } from './types';
 import { getAllLeaderCsvFiles } from './utils/leaderVaultStorage';
@@ -23,9 +25,11 @@ import {
   ParsedCsatDetailDataset,
   summarizeCsatDetail
 } from './utils/bengalsMetricsStore';
+import { auth } from './firebase';
+import { subscribeSharedDatasets } from './utils/cloudDatasetSync';
 import { YESTERDAY_STATS_PRESETS } from './yesterdayData';
 
-type ActiveWorkspaceView = 'guide' | 'agent-metrics' | 'tl-sme-metrics';
+type ActiveWorkspaceView = 'guide' | 'agent-metrics' | 'top-agents' | 'tl-sme-metrics';
 
 export default function App() {
   const [category, setCategory] = useState<GuideCategory>('Email');
@@ -33,8 +37,11 @@ export default function App() {
   const [activeView, setActiveView] = useState<ActiveWorkspaceView>('guide');
   const [checklistStates, setChecklistStates] = useState<Record<string, GuideChecklistState>>({});
 
-  // Shared live metrics data (bundled Dec 29 CSAT Detail CSV + IndexedDB uploaded CSVs)
-  const [uploadedFiles, setUploadedFiles] = useState<LeaderCsvFileRecord[]>([]);
+  // Shared live metrics data: Firebase cloud datasets + local IndexedDB uploads + bundled Dec 30 CSAT CSV
+  const [localFiles, setLocalFiles] = useState<LeaderCsvFileRecord[]>([]);
+  const [cloudFiles, setCloudFiles] = useState<LeaderCsvFileRecord[]>([]);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string>('');
   const [bundledCsatDataset, setBundledCsatDataset] = useState<ParsedCsatDetailDataset | null>(null);
   const [csatLoading, setCsatLoading] = useState<boolean>(true);
   const [csatError, setCsatError] = useState<string>('');
@@ -42,11 +49,45 @@ export default function App() {
   const refreshUploadedFiles = useCallback(async () => {
     try {
       const files = await getAllLeaderCsvFiles();
-      setUploadedFiles(files);
+      setLocalFiles(files.map(f => ({ ...f, storageScope: f.storageScope || 'local' })));
     } catch {
-      setUploadedFiles([]);
+      setLocalFiles([]);
     }
   }, []);
+
+  // Real-time Firebase Auth & shared cloud dataset subscription (readable by anyone with the link)
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, user => {
+      setCloudUser(user);
+    });
+    const unsubDatasets = subscribeSharedDatasets(
+      files => {
+        setCloudFiles(files);
+        setCloudSyncError('');
+      },
+      errMsg => {
+        setCloudSyncError(errMsg);
+      }
+    );
+    return () => {
+      unsubAuth();
+      unsubDatasets();
+    };
+  }, []);
+
+  // Merge cloud-shared files and local browser files (preferring cloud record when same ID exists)
+  const uploadedFiles = useMemo<LeaderCsvFileRecord[]>(() => {
+    const byId = new Map<string, LeaderCsvFileRecord>();
+    for (const file of localFiles) {
+      byId.set(file.id, { ...file, storageScope: 'local' });
+    }
+    for (const file of cloudFiles) {
+      byId.set(file.id, { ...file, storageScope: 'cloud' });
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+    );
+  }, [localFiles, cloudFiles]);
 
   useEffect(() => {
     let cancelled = false;
@@ -272,7 +313,7 @@ export default function App() {
             ))}
           </select>
 
-          {/* Metrics Section — Agent Metrics unhidden, TL & SME Metrics with CSV uploads */}
+          {/* Metrics Section — Agent Metrics & Top Agents unhidden; TL & SME Metrics with shared CSV uploads */}
           <div className="mt-5 pt-4 border-t border-[#e5ecf5] space-y-2">
             <h3 className="text-sm font-bold text-[#17243a]">Metrics</h3>
 
@@ -292,6 +333,24 @@ export default function App() {
             <div>
               <button
                 type="button"
+                aria-pressed={activeView === 'top-agents'}
+                onClick={() => setActiveView('top-agents')}
+                className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap truncate ${
+                  activeView === 'top-agents'
+                    ? 'bg-[#204f9e] text-white border-[#204f9e]'
+                    : 'bg-white text-[#17243a] border-[#d5deeb] hover:bg-[#ebf2fd]'
+                }`}
+              >
+                Top Agents
+              </button>
+              <small className="block text-xs text-[#495d77] mt-1 px-0.5">
+                Top 3 · Daily / Weekly / MTD
+              </small>
+            </div>
+
+            <div>
+              <button
+                type="button"
                 aria-pressed={activeView === 'tl-sme-metrics'}
                 onClick={() => setActiveView('tl-sme-metrics')}
                 className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap truncate ${
@@ -303,7 +362,7 @@ export default function App() {
                 TL &amp; SME Metrics
               </button>
               <small className="block text-xs text-[#495d77] mt-1 px-0.5">
-                CSV uploads · Leader access
+                Shared CSV uploads · Leader access
               </small>
             </div>
           </div>
@@ -320,6 +379,14 @@ export default function App() {
               mergedAgents={mergedAgents}
               onGoToTlUpload={() => setActiveView('tl-sme-metrics')}
             />
+          ) : activeView === 'top-agents' ? (
+            <TopAgentsView
+              csatDataset={csatDataset}
+              csatLoading={csatLoading}
+              mergedAgents={mergedAgents}
+              uploadedFiles={uploadedFiles}
+              onGoToTlUpload={() => setActiveView('tl-sme-metrics')}
+            />
           ) : activeView === 'tl-sme-metrics' ? (
             <TlSmeMetricsView
               uploadedFiles={uploadedFiles}
@@ -327,6 +394,8 @@ export default function App() {
               activeScorecardFile={activeScorecardFile}
               csatDataset={csatDataset}
               mergedAgents={mergedAgents}
+              cloudUser={cloudUser}
+              cloudSyncError={cloudSyncError}
               onRefreshFiles={refreshUploadedFiles}
               onGoToAgentMetrics={() => setActiveView('agent-metrics')}
             />

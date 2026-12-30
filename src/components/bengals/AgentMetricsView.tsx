@@ -20,6 +20,7 @@ import {
   getTenurePlanFromDays
 } from '../../utils/deamScoringRules';
 import { AgentCalculator } from '../AgentCalculator';
+import { CsatTrendsView } from './CsatTrendsView';
 
 interface AgentMetricsViewProps {
   csatDataset: ParsedCsatDetailDataset | null;
@@ -30,7 +31,7 @@ interface AgentMetricsViewProps {
   onGoToTlUpload: () => void;
 }
 
-type AgentMetricsTab = 'mtd-scorecard' | 'csat-fcr' | 'calculator';
+type AgentMetricsTab = 'mtd-scorecard' | 'csat-fcr' | 'trends' | 'calculator';
 type FeedbackFilter = 'all' | 'comments' | 'opportunities';
 
 function cellTone(passed: boolean): string {
@@ -220,6 +221,17 @@ export const AgentMetricsView: React.FC<AgentMetricsViewProps> = ({
           }`}
         >
           CSAT &amp; FCR Detail
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('trends')}
+          className={`px-3.5 py-1.5 text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'trends'
+              ? 'bg-[#204f9e] text-white'
+              : 'text-[#17243a] hover:bg-white'
+          }`}
+        >
+          Agent &amp; Team Trends
         </button>
         <button
           type="button"
@@ -674,6 +686,16 @@ export const AgentMetricsView: React.FC<AgentMetricsViewProps> = ({
             />
           </div>
         </div>
+      )}
+
+      {/* TAB 2.5: Agent & Team Trends (CSAT Detail Driven) */}
+      {activeTab === 'trends' && (
+        <CsatTrendsView
+          csatDataset={csatDataset}
+          csatLoading={csatLoading}
+          csatError={csatError}
+          onGoToTlUpload={onGoToTlUpload}
+        />
       )}
 
       {/* TAB 3: CSAT & FCR Detail */}
