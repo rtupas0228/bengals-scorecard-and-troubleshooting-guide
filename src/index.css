@@ -1,0 +1,38 @@
+@import "tailwindcss";
+@source not "../public";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --bengals-navy: #142541;
+    --bengals-blue: #204f9e;
+    --bengals-blue-hover: #173f83;
+    --bengals-sky: #6fa8ff;
+    --bengals-ink: #17243a;
+    --bengals-muted: #495d77;
+    --bengals-bg: #eef2f7;
+    --bengals-line: #d5deeb;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bengals-bg);
+    color: var(--bengals-ink);
+    line-height: 1.55;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+
+  code, pre {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 3px solid #4585ee;
+    outline-offset: 2px;
+  }
+}

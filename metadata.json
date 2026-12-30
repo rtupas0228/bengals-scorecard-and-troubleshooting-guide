@@ -1,0 +1,8 @@
+{
+  "name": "Customer Support Performance Tracker",
+  "description": "Comprehensive customer support performance tracker, call spiels playbook for FCR, LEAD, and Sales pitching, and DEAM scorecard calculator running current floor performance metrics, voice metrics, CSAT, P2P, and surveys.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
