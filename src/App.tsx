@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import {
   BENGALS_GUIDES,
   GUIDE_CATEGORIES,
@@ -35,6 +36,7 @@ export default function App() {
   const [category, setCategory] = useState<GuideCategory>('Email');
   const [issueIndex, setIssueIndex] = useState<number>(0);
   const [activeView, setActiveView] = useState<ActiveWorkspaceView>('guide');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [checklistStates, setChecklistStates] = useState<Record<string, GuideChecklistState>>({});
 
   // Shared live metrics data: Firebase cloud datasets + local IndexedDB uploads + bundled Dec 30 CSAT CSV
@@ -254,23 +256,48 @@ export default function App() {
     <div className="min-h-screen bg-[#eef2f7] text-[#17243a]">
       {/* Header matching Bengals Agent Troubleshooting */}
       <header className="bg-[#142541] text-white border-b-4 border-[#6fa8ff]">
-        <div className="max-w-[1140px] mx-auto px-5 sm:px-6 py-7">
-          <p className="text-[#a9caff] text-[13px] font-bold uppercase tracking-[0.12em]">
-            Bengals Support
-          </p>
-          <h1 className="text-[clamp(1.6rem,4vw,2.5rem)] font-extrabold leading-[1.15] mt-2 text-balance">
-            Agent Troubleshooting Guide
-          </h1>
+        <div className="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[#a9caff] text-[13px] font-bold uppercase tracking-[0.12em]">
+              Bengals Support
+            </p>
+            <h1 className="text-[clamp(1.5rem,3.5vw,2.35rem)] font-extrabold leading-[1.15] mt-1.5 text-balance">
+              Agent Troubleshooting Guide
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(prev => !prev)}
+            className="hidden md:inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {sidebarCollapsed ? (
+              <>
+                <PanelLeftOpen className="w-4 h-4" />
+                <span>Show Sidebar</span>
+              </>
+            ) : (
+              <>
+                <PanelLeftClose className="w-4 h-4" />
+                <span>Expand Main View</span>
+              </>
+            )}
+          </button>
         </div>
       </header>
 
-      {/* Main 2-Column Workspace */}
-      <main className="max-w-[1140px] mx-auto px-4 sm:px-6 py-6 sm:py-7 pb-12 grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] gap-4 sm:gap-6 items-start">
+      {/* Main 2-Column Workspace — expanded full-width canvas prioritizing the 2nd column */}
+      <main
+        className={`w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-12 grid grid-cols-1 gap-4 sm:gap-5 items-start ${
+          sidebarCollapsed ? '' : 'md:grid-cols-[224px_minmax(0,1fr)]'
+        }`}
+      >
         {/* Left Navigation Sidebar */}
-        <nav
-          aria-label="Troubleshooting categories and metrics"
-          className="bg-white border border-[#d5deeb] rounded-2xl p-5 md:sticky md:top-6"
-        >
+        {!sidebarCollapsed && (
+          <nav
+            aria-label="Troubleshooting categories and metrics"
+            className="bg-white border border-[#d5deeb] rounded-2xl p-4 md:sticky md:top-5"
+          >
           <h3 className="text-base font-bold text-[#17243a] mb-2">Choose a category</h3>
 
           <div className="grid grid-cols-2 md:grid-cols-1 gap-1.5">
@@ -367,9 +394,10 @@ export default function App() {
             </div>
           </div>
         </nav>
+        )}
 
         {/* Main Content Card */}
-        <article className="bg-white border border-[#d5deeb] rounded-2xl p-5 sm:p-8 min-w-0">
+        <article className="bg-white border border-[#d5deeb] rounded-2xl p-5 sm:p-7 min-w-0 w-full">
           {activeView === 'agent-metrics' ? (
             <AgentMetricsView
               csatDataset={csatDataset}
