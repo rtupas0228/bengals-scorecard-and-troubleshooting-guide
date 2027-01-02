@@ -311,6 +311,30 @@ export interface SmeDayRecord {
   // Uploaded Today's Hourly Performance & Leads records (persisted per date)
   hourlyPerfFileName?: string;
   hourlyPerfRows?: TodayPerfRow[];
+  hourlyTrendPoints?: Array<{
+    hourKey: string;
+    label: string;
+    shortLabel: string;
+    csat: number;
+    fcr: number;
+    agentRes: number | null;
+    source: 'imported' | 'captured' | 'manual';
+  }>;
+  todayPerfEntries?: Record<
+    string,
+    {
+      calls: string;
+      leads: string;
+      sales: string;
+      takeRateSurveys: string;
+      knowledge: string;
+      courteous: string;
+      q1: string;
+      q2: string;
+      q3: string;
+      q4: string;
+    }
+  >;
   leadsUploadFileName?: string;
   leadCases?: CaseDrilldownRecord[];
 }
@@ -478,6 +502,39 @@ export function ensureDayRecord(state: SmeHubPersistedState, dateKey: string): S
     }
   }
 
+  const mergedTodayPerf: Record<
+    string,
+    {
+      calls: string;
+      leads: string;
+      sales: string;
+      takeRateSurveys: string;
+      knowledge: string;
+      courteous: string;
+      q1: string;
+      q2: string;
+      q3: string;
+      q4: string;
+    }
+  > = {};
+  for (const agent of SME_TEAM_ROSTER) {
+    const emptyRow = {
+      calls: '',
+      leads: '',
+      sales: '',
+      takeRateSurveys: '0',
+      knowledge: '0.000',
+      courteous: '0.000',
+      q1: '0',
+      q2: '0',
+      q3: '0',
+      q4: '0'
+    };
+    mergedTodayPerf[agent.id] = saved.todayPerfEntries?.[agent.id]
+      ? { ...emptyRow, ...saved.todayPerfEntries[agent.id] }
+      : emptyRow;
+  }
+
   return {
     ...base,
     ...saved,
@@ -487,7 +544,9 @@ export function ensureDayRecord(state: SmeHubPersistedState, dateKey: string): S
     attendance: mergedAttendance,
     hourly: mergedHourly,
     leadCounts: mergedLeads,
-    tlCoachingQa: mergedCoaching
+    tlCoachingQa: mergedCoaching,
+    hourlyTrendPoints: saved.hourlyTrendPoints ? [...saved.hourlyTrendPoints] : [],
+    todayPerfEntries: mergedTodayPerf
   };
 }
 

@@ -177,7 +177,7 @@ export const AgentMetricsView: React.FC<AgentMetricsViewProps> = ({
             <span className="font-semibold text-[#17243a]">
               {activeScorecardFile
                 ? activeScorecardFile.fileName
-                : 'Official MTD Score (2,021 Calls)'}
+                : 'Official MTD Score (Dec 01–31 · 2,156 Calls)'}
             </span>
             {csatDataset && (
               <>
@@ -596,7 +596,7 @@ export const AgentMetricsView: React.FC<AgentMetricsViewProps> = ({
                       ${OFFICIAL_MTD_SCORECARD_TOTAL.bookings.toLocaleString()}
                     </td>
                     <td colSpan={2} className="py-3 px-2 bg-[#eef4fb] text-center text-xs font-bold text-[#495d77]">
-                      Dec 01–29 MTD
+                      Dec 01–31 MTD
                     </td>
                   </tr>
                 </tbody>

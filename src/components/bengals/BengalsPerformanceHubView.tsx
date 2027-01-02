@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -14,26 +13,13 @@ import {
   ShieldCheck,
   Tag,
   Target,
-  TrendingUp,
   Upload,
   Users,
   X
 } from 'lucide-react';
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from 'recharts';
 import { AgentProfile, LeaderCsvCategory, LeaderCsvFileRecord } from '../../types';
 import { getCanonicalAgentKey } from '../../utils/agentDirectory';
 import { ParsedCsatDetailDataset } from '../../utils/bengalsMetricsStore';
-import { AGENT_RES_PHASE_IN_OPTIONS, AgentResPhaseIn } from '../../utils/deamScoringRules';
 import { parseUploadedSpreadsheetFile } from '../../utils/excelImport';
 import { parseNumericValue } from '../../utils/leaderVaultStorage';
 import {
@@ -44,7 +30,6 @@ import {
   buildForecastAndSurveysNeeded,
   CaseDrilldownRecord,
   ensureDayRecord,
-  formatHourlyReportText,
   formatLeadCountsText,
   formatReadableDate,
   formatShiftSummaryText,
@@ -56,10 +41,8 @@ import {
   getTlSchedule,
   isSmeScheduledRestDay,
   loadSmeHubState,
-  parseHourlyPerformanceCsv,
   parseLeadsUploadCsv,
   saveSmeHubState,
-  SHIFT_HOURS,
   SME_DAILY_TASKS,
   SME_TEAM_ROSTER,
   SmeDayRecord,
@@ -68,6 +51,7 @@ import {
   TL_FOCUS_ACTIONS,
   TL_FOCUS_METRICS
 } from '../../utils/smePerformanceHub';
+import { HourlyReportSection } from './HourlyReportSection';
 
 type HubTab = 'daily' | 'tl' | 'attendance' | 'hourly' | 'leads' | 'categories' | 'transfers';
 
@@ -192,10 +176,6 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
   const [hubState, setHubState] = useState<SmeHubPersistedState>(() => loadSmeHubState());
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Forecast & Surveys Needed state
-  const [forecastPhaseIn, setForecastPhaseIn] = useState<AgentResPhaseIn>('dec_26');
-  const [plannedSurveysByAgent, setPlannedSurveysByAgent] = useState<Record<string, number>>({});
-
   // Call Categories & Transfers filter state
   const [catDate, setCatDate] = useState<string>('ALL');
   const [catAgent, setCatAgent] = useState<string>('ALL');
@@ -216,7 +196,6 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
   // File input refs
   const catFileInputRef = useRef<HTMLInputElement>(null);
   const transferFileInputRef = useRef<HTMLInputElement>(null);
-  const hourlyPerfFileInputRef = useRef<HTMLInputElement>(null);
   const leadsFileInputRef = useRef<HTMLInputElement>(null);
   const backupImportRef = useRef<HTMLInputElement>(null);
 
@@ -283,7 +262,11 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
     const tlCoachedCount = SME_TEAM_ROSTER.filter(a => currentDay.tlCoachingQa[a.id]?.coached).length;
     const tlQaCount = SME_TEAM_ROSTER.filter(a => currentDay.tlCoachingQa[a.id]?.qaReviewed).length;
 
-    const sentHours = SHIFT_HOURS.filter(h => currentDay.hourly[h]?.sent).length;
+    const hourlyPointsCount = (currentDay.hourlyTrendPoints || []).length;
+    const latestHourlyPoint =
+      hourlyPointsCount > 0
+        ? (currentDay.hourlyTrendPoints || [])[hourlyPointsCount - 1]
+        : null;
     const presentCount = SME_TEAM_ROSTER.filter(
       a => currentDay.attendance[a.id]?.status === 'PRESENT'
     ).length;
@@ -318,7 +301,8 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
       tlPct,
       tlCoachedCount,
       tlQaCount,
-      sentHours,
+      hourlyPointsCount,
+      latestHourlyPoint,
       presentCount,
       restCount,
       exceptionCount,
@@ -328,45 +312,17 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
     };
   }, [currentDay, isRestMode]);
 
-  // Forecasted Score, Surveys Needed & Take Rate Outliers
+  // Forecasted Score & Take Rate Outliers summary for KPI strip
   const forecastData = useMemo(
     () =>
       buildForecastAndSurveysNeeded({
         mergedAgents,
         csatRows: csatDataset?.rows || [],
         todayPerfRows: currentDay.hourlyPerfRows || [],
-        plannedSurveysByAgent,
-        phaseIn: forecastPhaseIn
+        plannedSurveysByAgent: {},
+        phaseIn: 'dec_26'
       }),
-    [mergedAgents, csatDataset, currentDay.hourlyPerfRows, plannedSurveysByAgent, forecastPhaseIn]
-  );
-
-  // Hourly Trend Chart series from logged SHIFT_HOURS
-  const hourlyTrendChartData = useMemo(() => {
-    return SHIFT_HOURS.map(hr => {
-      const r = currentDay.hourly[hr];
-      const aht = r ? parseNumericValue(r.aht) : null;
-      const fcr = r ? parseNumericValue(r.fcr) : null;
-      const csat = r ? parseNumericValue(r.csat) : null;
-      const sales = r ? parseNumericValue(r.sales) : null;
-      const leads = r ? parseNumericValue(r.leads) : null;
-      return {
-        hour: hr.replace(':00 ', ' '),
-        aht: aht !== null && aht > 0 ? Math.round(aht) : null,
-        fcr: fcr !== null && fcr > 0 ? Number(fcr.toFixed(1)) : null,
-        csat: csat !== null && csat > 0 ? Number(csat.toFixed(2)) : null,
-        sales: sales !== null && sales > 0 ? Math.round(sales) : 0,
-        leads: leads !== null && leads > 0 ? Math.round(leads) : 0
-      };
-    });
-  }, [currentDay.hourly]);
-
-  const hasHourlyChartPoints = useMemo(
-    () =>
-      hourlyTrendChartData.some(
-        d => d.aht !== null || d.fcr !== null || d.csat !== null || d.sales > 0 || d.leads > 0
-      ),
-    [hourlyTrendChartData]
+    [mergedAgents, csatDataset, currentDay.hourlyPerfRows]
   );
 
   // Active uploaded CSVs for Call Categories & Transfer Raw
@@ -451,35 +407,6 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
     window.setTimeout(() => setCopiedId(prev => (prev === id ? null : prev)), 2500);
   };
 
-  // Upload Today's Hourly Performance CSV / Excel
-  const handleUploadHourlyPerformance = async (file: File) => {
-    try {
-      const sheets = await parseUploadedSpreadsheetFile(file, 'yesterday', {
-        autoDetectCategory: false,
-        splitMultiSheet: false
-      });
-      const rawContent = sheets[0]?.rawContent || '';
-      const parsedRows = parseHourlyPerformanceCsv(rawContent);
-      if (parsedRows.length === 0) {
-        onShowStatus(
-          `No agent performance rows detected in "${file.name}". Ensure the file has an Agent Name column.`
-        );
-        return;
-      }
-      updateDay(prev => ({
-        ...prev,
-        hourlyPerfFileName: file.name,
-        hourlyPerfRows: parsedRows
-      }));
-      onShowStatus(
-        `Loaded ${parsedRows.length} agent rows from "${file.name}" into Hourly Report & MTD Forecast.`
-      );
-    } catch (err) {
-      onShowStatus(
-        err instanceof Error ? err.message : `Could not parse "${file.name}".`
-      );
-    }
-  };
 
   // Upload Leads CSV / Excel and auto-populate per-agent lead counts + clickable lead cases
   const handleUploadLeadsFile = async (file: File) => {
@@ -556,48 +483,6 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
     }
   };
 
-  const hourlySummary = useMemo(() => {
-    let ahtSum = 0;
-    let ahtCnt = 0;
-    let fcrSum = 0;
-    let fcrCnt = 0;
-    let csatSum = 0;
-    let csatCnt = 0;
-    let salesSum = 0;
-    let leadsSum = 0;
-
-    for (const hr of SHIFT_HOURS) {
-      const r = currentDay.hourly[hr];
-      if (!r) continue;
-      const aht = parseNumericValue(r.aht);
-      const fcr = parseNumericValue(r.fcr);
-      const csat = parseNumericValue(r.csat);
-      const sales = parseNumericValue(r.sales);
-      const leads = parseNumericValue(r.leads);
-      if (aht !== null && aht > 0) {
-        ahtSum += aht;
-        ahtCnt++;
-      }
-      if (fcr !== null && fcr > 0) {
-        fcrSum += fcr;
-        fcrCnt++;
-      }
-      if (csat !== null && csat > 0) {
-        csatSum += csat;
-        csatCnt++;
-      }
-      if (sales !== null) salesSum += sales;
-      if (leads !== null) leadsSum += leads;
-    }
-
-    return {
-      avgAht: ahtCnt > 0 ? Math.round(ahtSum / ahtCnt) : null,
-      avgFcr: fcrCnt > 0 ? Number((fcrSum / fcrCnt).toFixed(1)) : null,
-      avgCsat: csatCnt > 0 ? Number((csatSum / csatCnt).toFixed(2)) : null,
-      totalSales: salesSum,
-      totalLeads: leadsSum
-    };
-  }, [currentDay.hourly]);
 
   return (
     <div className="space-y-5">
@@ -701,13 +586,16 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
 
         <div className="bg-white border border-[#d5deeb] rounded-xl p-3.5">
           <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#495d77]">
-            Hourly Reports
+            Hourly Trend
           </p>
           <p className="text-xl font-extrabold text-[#17243a] mt-0.5 tabular-nums">
-            {shiftMetrics.sentHours}/{SHIFT_HOURS.length} Sent
+            {shiftMetrics.hourlyPointsCount}{' '}
+            {shiftMetrics.hourlyPointsCount === 1 ? 'Hour' : 'Hours'}
           </p>
-          <p className="text-[11px] text-[#64748b] mt-0.5 tabular-nums">
-            {hourlySummary.avgAht ? `Avg AHT ${hourlySummary.avgAht}s` : '8 PM – 4 AM shift'}
+          <p className="text-[11px] text-[#64748b] mt-0.5 tabular-nums truncate">
+            {shiftMetrics.latestHourlyPoint
+              ? `${shiftMetrics.latestHourlyPoint.shortLabel}: CSAT ${shiftMetrics.latestHourlyPoint.csat.toFixed(2)} · FCR ${shiftMetrics.latestHourlyPoint.fcr.toFixed(1)}%`
+              : 'Capture or import surveys'}
           </p>
         </div>
 
@@ -1438,599 +1326,16 @@ export const BengalsPerformanceHubView: React.FC<BengalsPerformanceHubViewProps>
         </div>
       )}
 
-      {/* ==================== TAB 4: HOURLY REPORT, TREND, FORECAST & TAKE RATE OUTLIERS ==================== */}
+      {/* ==================== TAB 4: HOURLY REPORT, TREND & AGENT PERFORMANCE CALCULATOR ==================== */}
       {activeTab === 'hourly' && (
-        <div className="space-y-5">
-          {/* Header with Upload Hourly Performance CSV/Excel + Copy */}
-          <div className="bg-[#f1f5fb] border border-[#d5deeb] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h4 className="text-base font-bold text-[#17243a]">
-                Hourly Performance Report, Trend &amp; MTD Forecast — {formatReadableDate(selectedDate)}
-              </h4>
-              <p className="text-xs text-[#495d77] mt-0.5">
-                Upload Today&apos;s Hourly Performance CSV/Excel to blend with MTD scores, track the
-                8 PM–4 AM trend, check Take Rate outliers, and calculate exact Surveys Needed.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={hourlyPerfFileInputRef}
-                type="file"
-                accept=".csv,.tsv,.txt,.xlsx,.xls"
-                className="hidden"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    void handleUploadHourlyPerformance(file);
-                    e.target.value = '';
-                  }
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => hourlyPerfFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#142541] text-white hover:bg-[#204f9e] cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Upload Hourly Performance CSV / Excel</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopy(
-                    'hourly',
-                    formatHourlyReportText(selectedDate, currentDay),
-                    'Copied hourly performance report.'
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#204f9e] text-white hover:bg-[#173f83] cursor-pointer"
-              >
-                {copiedId === 'hourly' ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>{copiedId === 'hourly' ? 'Hourly Report Copied' : 'Copy Hourly Report'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 1. Visual Hourly Trend Chart */}
-          <div className="bg-white border border-[#d5deeb] rounded-xl p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#204f9e]" />
-                <h5 className="text-sm font-bold text-[#17243a]">
-                  Hourly Shift Trend (8:00 PM – 4:00 AM)
-                </h5>
-              </div>
-              <span className="text-[11px] text-[#64748b]">
-                Updates automatically as you log hourly AHT, FCR %, Leads &amp; Sales below
-              </span>
-            </div>
-            {hasHourlyChartPoints ? (
-              <div className="h-[250px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart
-                    data={hourlyTrendChartData}
-                    margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e5ecf5" />
-                    <XAxis dataKey="hour" tick={{ fontSize: 11, fill: '#495d77' }} />
-                    <YAxis
-                      yAxisId="left"
-                      tick={{ fontSize: 11, fill: '#495d77' }}
-                      label={{ value: 'AHT (s)', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: '#495d77' } }}
-                    />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      domain={[0, 100]}
-                      tick={{ fontSize: 11, fill: '#137333' }}
-                      label={{ value: 'FCR % / Leads', angle: 90, position: 'insideRight', style: { fontSize: 10, fill: '#137333' } }}
-                    />
-                    <Tooltip
-                      formatter={(value, name) => {
-                        const label = String(name ?? '');
-                        if (label === 'AHT (s)') return [`${value}s`, label];
-                        if (label === 'FCR %') return [`${value}%`, label];
-                        return [String(value ?? ''), label];
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar
-                      yAxisId="right"
-                      dataKey="leads"
-                      name="Leads"
-                      fill="#93c5fd"
-                      radius={[4, 4, 0, 0]}
-                      barSize={22}
-                    />
-                    <Line
-                      yAxisId="left"
-                      type="monotone"
-                      dataKey="aht"
-                      name="AHT (s)"
-                      stroke="#b91c1c"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5 }}
-                      connectNulls
-                    />
-                    <Line
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="fcr"
-                      name="FCR %"
-                      stroke="#137333"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5 }}
-                      connectNulls
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            ) : (
-              <div className="bg-[#f8fbff] border border-dashed border-[#c6d4e7] rounded-lg py-6 px-4 text-center text-xs text-[#495d77]">
-                Enter at least one hourly interval below (AHT, FCR %, or Leads) to plot the live
-                8:00 PM – 4:00 AM Hourly Trend chart.
-              </div>
-            )}
-          </div>
-
-          {/* 2. Hourly Interval Entry Table */}
-          <div className="overflow-x-auto border border-[#d5deeb] rounded-xl bg-white">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="bg-[#f1f5fb] border-b border-[#d5deeb] text-[11px] font-bold uppercase tracking-[0.04em] text-[#495d77]">
-                  <th className="py-2.5 px-3 whitespace-nowrap">Hour</th>
-                  <th className="py-2.5 px-2 w-24">AHT (s)</th>
-                  <th className="py-2.5 px-2 w-24">FCR %</th>
-                  <th className="py-2.5 px-2 w-24">CSAT</th>
-                  <th className="py-2.5 px-2 w-28">Sales ($)</th>
-                  <th className="py-2.5 px-2 w-20">Leads</th>
-                  <th className="py-2.5 px-2">Callout / Action Taken</th>
-                  <th className="py-2.5 px-3 text-center w-16">Sent</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e5ecf5]">
-                {SHIFT_HOURS.map(hr => {
-                  const row = currentDay.hourly[hr];
-                  return (
-                    <tr
-                      key={hr}
-                      className={row.sent ? 'bg-[#eefaf3]/50' : 'hover:bg-[#f8fbff]'}
-                    >
-                      <td className="py-2 px-3 font-bold text-[#142541] whitespace-nowrap tabular-nums">
-                        {hr}
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          value={row.aht}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], aht: e.target.value }
-                              }
-                            }))
-                          }
-                          placeholder="940"
-                          className="w-full rounded border border-[#d5deeb] px-2 py-1.5 text-xs tabular-nums"
-                        />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          value={row.fcr}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], fcr: e.target.value }
-                              }
-                            }))
-                          }
-                          placeholder="85%"
-                          className="w-full rounded border border-[#d5deeb] px-2 py-1.5 text-xs tabular-nums"
-                        />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          value={row.csat}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], csat: e.target.value }
-                              }
-                            }))
-                          }
-                          placeholder="4.95"
-                          className="w-full rounded border border-[#d5deeb] px-2 py-1.5 text-xs tabular-nums"
-                        />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          value={row.sales}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], sales: e.target.value }
-                              }
-                            }))
-                          }
-                          placeholder="$450"
-                          className="w-full rounded border border-[#d5deeb] px-2 py-1.5 text-xs tabular-nums"
-                        />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          value={row.leads}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], leads: e.target.value }
-                              }
-                            }))
-                          }
-                          placeholder="4"
-                          className="w-full rounded border border-[#d5deeb] px-2 py-1.5 text-xs tabular-nums"
-                        />
-                      </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          value={row.callout}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], callout: e.target.value }
-                              }
-                            }))
-                          }
-                          placeholder="Outlier coaching, long-call assist, sales push…"
-                          className="w-full rounded border border-[#d5deeb] px-2 py-1.5 text-xs"
-                        />
-                      </td>
-                      <td className="py-1.5 px-3 text-center">
-                        <input
-                          type="checkbox"
-                          aria-label={`Mark ${hr} report sent`}
-                          checked={row.sent}
-                          onChange={e =>
-                            updateDay(prev => ({
-                              ...prev,
-                              hourly: {
-                                ...prev.hourly,
-                                [hr]: { ...prev.hourly[hr], sent: e.target.checked }
-                              }
-                            }))
-                          }
-                          className="w-4 h-4 accent-[#137333] cursor-pointer"
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-[#f1f5fb] border-t-2 border-[#d5deeb] font-bold text-[#142541] tabular-nums">
-                  <td className="py-2.5 px-3">Shift Summary</td>
-                  <td className="py-2.5 px-2">
-                    {hourlySummary.avgAht !== null ? `${hourlySummary.avgAht}s` : '—'}
-                  </td>
-                  <td className="py-2.5 px-2">
-                    {hourlySummary.avgFcr !== null ? `${hourlySummary.avgFcr}%` : '—'}
-                  </td>
-                  <td className="py-2.5 px-2">
-                    {hourlySummary.avgCsat !== null ? hourlySummary.avgCsat.toFixed(2) : '—'}
-                  </td>
-                  <td className="py-2.5 px-2">${hourlySummary.totalSales.toLocaleString()}</td>
-                  <td className="py-2.5 px-2">{hourlySummary.totalLeads}</td>
-                  <td className="py-2.5 px-2 text-[#495d77] font-normal">
-                    Average / Total across logged shift hours
-                  </td>
-                  <td className="py-2.5 px-3 text-center">
-                    {shiftMetrics.sentHours}/{SHIFT_HOURS.length}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-
-          {/* 3. Uploaded Today's Live Performance Table */}
-          {currentDay.hourlyPerfRows && currentDay.hourlyPerfRows.length > 0 && (
-            <div className="bg-white border border-[#d5deeb] rounded-xl overflow-hidden">
-              <div className="px-4 py-3 bg-[#eefaf3] border-b border-[#b9e6cb] flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h5 className="text-xs font-extrabold uppercase tracking-[0.06em] text-[#137333]">
-                    Uploaded Today&apos;s Live Performance — {currentDay.hourlyPerfFileName}
-                  </h5>
-                  <p className="text-[11px] text-[#137333]/85">
-                    {currentDay.hourlyPerfRows.length} agent rows blended directly into the MTD
-                    Forecast &amp; Surveys Needed table below.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateDay(prev => ({
-                      ...prev,
-                      hourlyPerfFileName: undefined,
-                      hourlyPerfRows: undefined
-                    }))
-                  }
-                  className="text-xs font-semibold text-[#9b2c2c] hover:underline cursor-pointer bg-transparent border-0"
-                >
-                  Clear Uploaded File
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="bg-[#f1f5fb] border-b border-[#d5deeb] text-[11px] font-bold uppercase tracking-[0.04em] text-[#495d77]">
-                      <th className="py-2 px-3">Agent</th>
-                      <th className="py-2 px-2 text-right">Calls</th>
-                      <th className="py-2 px-2 text-right">Leads</th>
-                      <th className="py-2 px-2 text-right">Sales</th>
-                      <th className="py-2 px-2 text-right">Take Rate</th>
-                      <th className="py-2 px-2 text-right">Surveys</th>
-                      <th className="py-2 px-2 text-right">CSAT</th>
-                      <th className="py-2 px-2 text-right">FCR %</th>
-                      <th className="py-2 px-2 text-right">Agent Res %</th>
-                      <th className="py-2 px-2.5 text-right">AHT</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#e5ecf5] tabular-nums">
-                    {currentDay.hourlyPerfRows.map(r => (
-                      <tr key={r.agentName} className="hover:bg-[#f8fbff]">
-                        <td className="py-2 px-3 font-semibold text-[#17243a]">{r.agentName}</td>
-                        <td className="py-2 px-2 text-right">{r.calls}</td>
-                        <td className="py-2 px-2 text-right font-bold text-[#204f9e]">{r.leads}</td>
-                        <td className="py-2 px-2 text-right">${Math.round(r.sales).toLocaleString()}</td>
-                        <td className="py-2 px-2 text-right">
-                          {r.takeRatePct !== null ? `${r.takeRatePct.toFixed(1)}%` : '—'}
-                        </td>
-                        <td className="py-2 px-2 text-right">{r.surveys}</td>
-                        <td className="py-2 px-2 text-right font-bold">
-                          {r.csat !== null ? r.csat.toFixed(2) : '—'}
-                        </td>
-                        <td className="py-2 px-2 text-right">
-                          {r.fcrPct !== null ? `${r.fcrPct.toFixed(1)}%` : '—'}
-                        </td>
-                        <td className="py-2 px-2 text-right">
-                          {r.agentResPct !== null ? `${r.agentResPct.toFixed(1)}%` : '—'}
-                        </td>
-                        <td className="py-2 px-2.5 text-right">{formatAhtSec(r.ahtSec)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* 4. Take Rate Outliers Strip */}
-          <div className="bg-[#fff5f5] border border-[#f5c2c7] rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-[#b91c1c]" />
-                <h5 className="text-xs font-extrabold uppercase tracking-[0.06em] text-[#9b2c2c]">
-                  Take Rate Outliers (Lowest Take Rate % vs Tenure Qualifier)
-                </h5>
-              </div>
-              <span className="text-[11px] font-semibold text-[#9b2c2c]">
-                Qualifiers: Tenured ≥ 36% · NH 31–90 ≥ 29% · NH 0–30 ≥ 25%
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              {forecastData.takeRateOutliers.map(r => (
-                <div
-                  key={`tr-${r.agentName}`}
-                  className={`rounded-lg border p-3 bg-white ${
-                    r.isTakeRateOutlier ? 'border-[#f5c2c7]' : 'border-[#b9e6cb]'
-                  }`}
-                >
-                  <p className="text-xs font-extrabold text-[#142541] truncate">{r.agentName}</p>
-                  <p className="text-[10px] text-[#64748b]">{r.tenureLabel}</p>
-                  <div className="mt-2 flex items-baseline justify-between">
-                    <span
-                      className={`text-lg font-extrabold tabular-nums ${
-                        r.isTakeRateOutlier ? 'text-[#b91c1c]' : 'text-[#137333]'
-                      }`}
-                    >
-                      {r.currentTakeRatePct.toFixed(1)}%
-                    </span>
-                    <span className="text-[11px] font-semibold text-[#495d77] tabular-nums">
-                      Target {r.takeRateTarget}%
-                    </span>
-                  </div>
-                  <p className="text-[11px] mt-1 font-semibold tabular-nums text-[#9b2c2c]">
-                    {r.isTakeRateOutlier
-                      ? `Gap ${r.takeRateGapPct.toFixed(1)}% · Needs +${r.surveysNeededForTakeRate} surveys`
-                      : `Qualifying (+${r.takeRateGapPct.toFixed(1)}%)`}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 5. MTD Forecasted Score & Surveys Needed Simulator Table */}
-          <div className="bg-white border border-[#d5deeb] rounded-xl overflow-hidden">
-            <div className="px-4 py-3 bg-[#f1f5fb] border-b border-[#d5deeb] flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h5 className="text-sm font-extrabold text-[#142541]">
-                  Forecasted Score &amp; Exact Surveys Needed (CSAT, Agent Res &amp; Take Rate)
-                </h5>
-                <p className="text-xs text-[#495d77]">
-                  Enter planned new 5★ / Q1 Resolved surveys per agent to simulate their updated
-                  MTD score and see exact surveys needed to hit each qualifier.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="forecast-phase-in"
-                  className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#495d77]"
-                >
-                  Agent Res Target:
-                </label>
-                <select
-                  id="forecast-phase-in"
-                  value={forecastPhaseIn}
-                  onChange={e => setForecastPhaseIn(e.target.value as AgentResPhaseIn)}
-                  className="rounded-lg border border-[#d5deeb] bg-white px-2.5 py-1.5 text-xs font-bold text-[#142541]"
-                >
-                  {AGENT_RES_PHASE_IN_OPTIONS.map(opt => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead>
-                  <tr className="bg-[#f8fbff] border-b border-[#d5deeb] text-[10px] font-bold uppercase tracking-[0.04em] text-[#495d77]">
-                    <th className="py-2.5 px-3">Agent</th>
-                    <th className="py-2.5 px-2 text-right">Calls / Surv</th>
-                    <th className="py-2.5 px-2 text-right">Cur CSAT</th>
-                    <th className="py-2.5 px-2 text-right">Surv Needed (CSAT)</th>
-                    <th className="py-2.5 px-2 text-right">Cur Res %</th>
-                    <th className="py-2.5 px-2 text-right">Surv Needed (Res)</th>
-                    <th className="py-2.5 px-2 text-right">Cur Take Rate</th>
-                    <th className="py-2.5 px-2 text-right">Surv Needed (TR)</th>
-                    <th className="py-2.5 px-2 text-center w-24">+Planned 5★/Q1</th>
-                    <th className="py-2.5 px-2 text-right">Forecast CSAT</th>
-                    <th className="py-2.5 px-2.5 text-right">Forecast Res %</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#e5ecf5] tabular-nums">
-                  {forecastData.rows.map(r => {
-                    const key = getCanonicalAgentKey(r.agentName);
-                    const csatPass = r.currentCsat >= r.csatTarget;
-                    const resPass = r.currentAgentResPct >= r.resTarget;
-                    const forecastCsatPass = r.forecastCsat >= r.csatTarget;
-                    const forecastResPass = r.forecastAgentResPct >= r.resTarget;
-
-                    return (
-                      <tr key={r.agentName} className="hover:bg-[#f8fbff]">
-                        <td className="py-2 px-3 whitespace-nowrap">
-                          <p className="font-bold text-[#142541]">{r.agentName}</p>
-                          <p className="text-[10px] text-[#64748b]">{r.tenureLabel}</p>
-                        </td>
-                        <td className="py-2 px-2 text-right text-[#495d77] whitespace-nowrap">
-                          {r.callsAnswered} / {r.currentSurveys}
-                        </td>
-                        <td
-                          className={`py-2 px-2 text-right font-bold ${
-                            csatPass ? 'text-[#137333]' : 'text-[#b91c1c]'
-                          }`}
-                        >
-                          {r.currentCsat.toFixed(2)}
-                          <span className="block text-[10px] font-normal text-[#64748b]">
-                            ≥{r.csatTarget.toFixed(2)}
-                          </span>
-                        </td>
-                        <td className="py-2 px-2 text-right font-extrabold">
-                          {r.surveysNeededForCsat > 0 ? (
-                            <span className="px-2 py-0.5 rounded bg-[#fff5f5] border border-[#f5c2c7] text-[#b91c1c]">
-                              +{r.surveysNeededForCsat}
-                            </span>
-                          ) : (
-                            <span className="text-[#137333]">On Track</span>
-                          )}
-                        </td>
-                        <td
-                          className={`py-2 px-2 text-right font-bold ${
-                            resPass ? 'text-[#137333]' : 'text-[#b91c1c]'
-                          }`}
-                        >
-                          {r.currentAgentResPct.toFixed(1)}%
-                          <span className="block text-[10px] font-normal text-[#64748b]">
-                            ≥{r.resTarget}%
-                          </span>
-                        </td>
-                        <td className="py-2 px-2 text-right font-extrabold">
-                          {r.surveysNeededForRes > 0 ? (
-                            <span className="px-2 py-0.5 rounded bg-[#fff5f5] border border-[#f5c2c7] text-[#b91c1c]">
-                              +{r.surveysNeededForRes}
-                            </span>
-                          ) : (
-                            <span className="text-[#137333]">On Track</span>
-                          )}
-                        </td>
-                        <td
-                          className={`py-2 px-2 text-right font-bold ${
-                            r.isTakeRateOutlier ? 'text-[#b91c1c]' : 'text-[#137333]'
-                          }`}
-                        >
-                          {r.currentTakeRatePct.toFixed(1)}%
-                          <span className="block text-[10px] font-normal text-[#64748b]">
-                            ≥{r.takeRateTarget}%
-                          </span>
-                        </td>
-                        <td className="py-2 px-2 text-right font-extrabold">
-                          {r.surveysNeededForTakeRate > 0 ? (
-                            <span className="px-2 py-0.5 rounded bg-[#fffbeb] border border-[#fde68a] text-[#92400e]">
-                              +{r.surveysNeededForTakeRate}
-                            </span>
-                          ) : (
-                            <span className="text-[#137333]">Pass</span>
-                          )}
-                        </td>
-                        <td className="py-1.5 px-2 text-center">
-                          <input
-                            type="number"
-                            min={0}
-                            max={200}
-                            aria-label={`Planned surveys for ${r.agentName}`}
-                            value={plannedSurveysByAgent[key] ?? 0}
-                            onChange={e =>
-                              setPlannedSurveysByAgent(prev => ({
-                                ...prev,
-                                [key]: Math.max(0, Number(e.target.value) || 0)
-                              }))
-                            }
-                            className="w-16 text-center rounded border border-[#204f9e]/40 bg-[#f8fbff] px-1.5 py-1 text-xs font-bold text-[#142541]"
-                          />
-                        </td>
-                        <td
-                          className={`py-2 px-2 text-right font-extrabold ${
-                            forecastCsatPass ? 'text-[#137333]' : 'text-[#204f9e]'
-                          }`}
-                        >
-                          {r.forecastCsat.toFixed(2)}
-                        </td>
-                        <td
-                          className={`py-2 px-2.5 text-right font-extrabold ${
-                            forecastResPass ? 'text-[#137333]' : 'text-[#204f9e]'
-                          }`}
-                        >
-                          {r.forecastAgentResPct.toFixed(1)}%
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <HourlyReportSection
+          selectedDate={selectedDate}
+          currentDay={currentDay}
+          mergedAgents={mergedAgents}
+          csatDataset={csatDataset}
+          updateDay={updateDay}
+          onShowStatus={onShowStatus}
+        />
       )}
 
       {/* ==================== TAB 5: LEAD COUNTS ==================== */}

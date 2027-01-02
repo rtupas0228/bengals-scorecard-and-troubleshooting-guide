@@ -954,7 +954,7 @@ export function buildRecognitionLeaderboards(params: {
   const scSourceNote = usedUploadedPeriodFile
     ? `From uploaded ${timeframe.toUpperCase()} scorecard (${scFileName})`
     : timeframe === 'mtd'
-    ? 'From active MTD Scorecard (Dec 01–29)'
+    ? 'From active MTD Scorecard (Dec 01–31)'
     : `Latest MTD Scorecard shown · Upload a ${
         timeframe === 'daily' ? 'Yesterday / Day-on-Day' : 'WoW / Weekly'
       } Scorecard CSV for period-specific data`;
